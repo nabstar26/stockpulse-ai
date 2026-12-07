@@ -68,7 +68,11 @@ if st.session_state.user_role is None:
     st.stop()
 
 top1, top2 = st.columns([3, 1])
-top1.success("👑 **OWNER MODE**") if st.session_state.user_role == "OWNER" else top1.info(f"👤 **CASHIER: {st.session_state.user_branch}**")
+if st.session_state.user_role == "OWNER":
+    top1.success("👑 **OWNER MODE**")
+else:
+    top1.info(f"👤 **CASHIER: {st.session_state.user_branch}**")
+
 if top2.button("🔒 Lock", use_container_width=True):
     st.session_state.user_role = None
     st.rerun()
