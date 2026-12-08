@@ -112,25 +112,30 @@ with ct_out:
             idx_out = skus.index(scanned_out) if scanned_out in skus else 0
             pmode = st.radio("Payment Type:", list(("Cash Sale", "Credit (Skoloto)")), horizontal=True, key="out_pmode")
 
-with st.form("out_form", clear_on_submit=True):
+        scanned_out = st.text_input("Barcode / SKU:", placeholder="Tap here & scan or paste barcode...", key="scan_box_out").strip().upper()
+        skus = shop_df["SKU"].tolist()
+        idx_out = skus.index(scanned_out) if scanned_out in skus else 0
+        pmode = st.radio("Payment Type:", list(("Cash Sale", "Credit (Skoloto)")), horizontal=True, key="out_pmode")
+
+        with st.form("out_form", clear_on_submit=True):
             sel_sku = st.selectbox("Selected Product:", skus, index=idx_out, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}")
             ro = shop_df[shop_df["SKU"] == sel_sku].iloc[0]
             st.caption(f"Unit: **{ro['Unit_Label']}** | Price: **R {ro['Unit_Sell_Price_ZAR']:.2f}**")
             qty_out = st.number_input(f"Quantity ({ro['Unit_Label']}s):", min_value=1, value=1, step=1)
             cname = st.text_input("Customer Name (Required):") if pmode == "Credit (Skoloto)" else ""
             cnote = st.text_input("Phone / House Note:") if pmode == "Credit (Skoloto)" else ""
-            if st.form_submit_button("⚡ Complete Sale", type="primary", use_container_width=True):
-                i = st.session_state.retail_df[(st.session_state.retail_df["Branch"] == my_shop) & (st.session_state.retail_df["SKU"] == sel_sku)].index[0]
-                if pmode == "Cash Sale":
-                    st.session_state.retail_df.at[i, "Sold_Sellable_Units"] += int(qty_out)
-                    st.rerun()
-                elif cname.strip():
-                    st.session_state.retail_df.at[i, "Sold_Sellable_Units"] += int(qty_out)
-                    amt = round(int(qty_out) * float(ro["Unit_Sell_Price_ZAR"]), 2)
-                    nc = pd.DataFrame([{"Credit_ID": f"CR-{len(cred)+101}", "Date_Taken": datetime.now().strftime("%Y-%m-%d %H:%M"), "Branch": my_shop, "Customer_Name": cname.strip().title(), "Customer_Contact": cnote.strip(), "Item_Name": ro["Item_Name"], "Qty_Units": int(qty_out), "Total_Amount_ZAR": amt, "Amount_Paid_ZAR": 0.0, "Status": "UNPAID", "Last_Payment_Date": "-"}])
-                    st.session_state.credit_df = pd.concat([st.session_state.credit_df, nc], ignore_index=True)
-                    st.rerun()
-                else:
+if st.form_submit_button("⚡ Complete Sale", type="primary", use_container_width=True):
+        i = st.session_state.retail_df[(st.session_state.retail_df["Branch"] == my_shop) & (st.session_state.retail_df["SKU"] == sel_sku)].index[0]
+        if pmode == "Cash Sale":
+            st.session_state.retail_df.at[i, "Sold_Sellable_Units"] += int(qty_out)
+            st.rerun()
+        elif cname.strip():
+            st.session_state.retail_df.at[i, "Sold_Sellable_Units"] += int(qty_out)
+            amt = round(int(qty_out) * float(ro["Unit_Sell_Price_ZAR"]), 2)
+            nc = pd.DataFrame([{"Credit_ID": f"CR-{len(cred)+101}", "Date_Taken": datetime.now().strftime("%Y-%m-%d %H:%M"), "Branch": my_shop, "Customer_Name": cname.strip().title(), "Customer_Contact": cnote.strip(), "Item_Name": ro["Item_Name"], "Qty_Units": int(qty_out), "Total_Amount_ZAR": amt, "Amount_Paid_ZAR": 0.0, "Status": "UNPAID", "Last_Payment_Date": "-"}])
+            st.session_state.credit_df = pd.concat([st.session_state.credit_df, nc], ignore_index=True)
+            st.rerun()
+        else:
                     st.error("Enter Customer Name for Credit.")
 
 with ct_in:
@@ -181,8 +186,8 @@ with ct_cred:
         st.dataframe(fp, use_container_width=True, hide_index=True)
 
 with ct_stk:
-        st.dataframe(shop_df[list(("SKU", "Item_Name", "Unit_Label", "Remaining_Sellable_Units", "Remaining_Packs", "Unit_Sell_Price_ZAR"))], use_container_width=True, hide_index=True)
-        st.stop()
+            st.dataframe(shop_df[list(("SKU", "Item_Name", "Unit_Label", "Remaining_Sellable_Units", "Remaining_Packs", "Unit_Sell_Price_ZAR"))], use_container_width=True, hide_index=True)
+st.stop()
 
 branches = list(("ALL SHOPS (Combined)",)) + sorted(df["Branch"].unique().tolist())
 sel_br = st.selectbox("📍 Filter View by Shop:", branches)
