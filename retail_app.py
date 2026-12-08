@@ -124,18 +124,18 @@ with ct_out:
             qty_out = st.number_input(f"Quantity ({ro['Unit_Label']}s):", min_value=1, value=1, step=1)
             cname = st.text_input("Customer Name (Required):") if pmode == "Credit (Skoloto)" else ""
             cnote = st.text_input("Phone / House Note:") if pmode == "Credit (Skoloto)" else ""
-if st.form_submit_button("⚡ Complete Sale", type="primary", use_container_width=True):
-        i = st.session_state.retail_df[(st.session_state.retail_df["Branch"] == my_shop) & (st.session_state.retail_df["SKU"] == sel_sku)].index[0]
-        if pmode == "Cash Sale":
-            st.session_state.retail_df.at[i, "Sold_Sellable_Units"] += int(qty_out)
-            st.rerun()
-        elif cname.strip():
-            st.session_state.retail_df.at[i, "Sold_Sellable_Units"] += int(qty_out)
-            amt = round(int(qty_out) * float(ro["Unit_Sell_Price_ZAR"]), 2)
-            nc = pd.DataFrame([{"Credit_ID": f"CR-{len(cred)+101}", "Date_Taken": datetime.now().strftime("%Y-%m-%d %H:%M"), "Branch": my_shop, "Customer_Name": cname.strip().title(), "Customer_Contact": cnote.strip(), "Item_Name": ro["Item_Name"], "Qty_Units": int(qty_out), "Total_Amount_ZAR": amt, "Amount_Paid_ZAR": 0.0, "Status": "UNPAID", "Last_Payment_Date": "-"}])
-            st.session_state.credit_df = pd.concat([st.session_state.credit_df, nc], ignore_index=True)
-            st.rerun()
-        else:
+            if st.form_submit_button("⚡ Complete Sale", type="primary", use_container_width=True):
+                i = st.session_state.retail_df[(st.session_state.retail_df["Branch"] == my_shop) & (st.session_state.retail_df["SKU"] == sel_sku)].index[0]
+                if pmode == "Cash Sale":
+                    st.session_state.retail_df.at[i, "Sold_Sellable_Units"] += int(qty_out)
+                    st.rerun()
+                elif cname.strip():
+                    st.session_state.retail_df.at[i, "Sold_Sellable_Units"] += int(qty_out)
+                    amt = round(int(qty_out) * float(ro["Unit_Sell_Price_ZAR"]), 2)
+                    nc = pd.DataFrame([{"Credit_ID": f"CR-{len(cred)+101}", "Date_Taken": datetime.now().strftime("%Y-%m-%d %H:%M"), "Branch": my_shop, "Customer_Name": cname.strip().title(), "Customer_Contact": cnote.strip(), "Item_Name": ro["Item_Name"], "Qty_Units": int(qty_out), "Total_Amount_ZAR": amt, "Amount_Paid_ZAR": 0.0, "Status": "UNPAID", "Last_Payment_Date": "-"}])
+                    st.session_state.credit_df = pd.concat([st.session_state.credit_df, nc], ignore_index=True)
+                    st.rerun()
+                else:
                     st.error("Enter Customer Name for Credit.")
 
 with ct_in:
