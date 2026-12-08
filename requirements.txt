@@ -4,4 +4,3 @@ numpy
 scikit-learn
 altair
 streamlit-qrcode-scanner
-opencv-python-headless

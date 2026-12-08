@@ -7,6 +7,9 @@ from datetime import datetime
 st.set_page_config(page_title="StockPulse Retail", page_icon="🏪", layout="centered", initial_sidebar_state="collapsed")
 st.markdown("<style>[data-testid='stSidebarNav']{display:none;}.block-container{padding-top:1.2rem;}</style>", unsafe_allow_html=True)
 
+role_enc = st.session_state.get("user_role", "CASHIER")
+branch_enc = st.session_state.get("user_branch", "Shop 1 - Soweto")
+
 def optical_scan_widget(unique_key, placeholder_match):
     cdn_url = "https://" + "cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"
     scanner_html = f"""
@@ -16,36 +19,26 @@ def optical_scan_widget(unique_key, placeholder_match):
     </div>
     <script src="{cdn_url}"></script>
     <script>
-        let lastCode = "";
+        let locked = false;
         const html5QrCode = new Html5Qrcode("reader_{unique_key}");
         const config = {{ fps: 15, qrbox: {{ width: 280, height: 150 }}, aspectRatio: 1.5 }};
         html5QrCode.start(
             {{ facingMode: "environment" }},
             config,
             (decodedText) => {{
-                const clean = decodedText.trim().toUpperCase();
-                if (clean === lastCode) return;
-                lastCode = clean;
-                document.getElementById("res_{unique_key}").innerText = "✅ CAPTURED: " + clean;
-                const inputs = window.parent.document.querySelectorAll('input[type="text"]');
-                for (let inp of inputs) {{
-                    if (inp.placeholder && inp.placeholder.includes("{placeholder_match}")) {{
-                        const lastVal = inp.value;
-                        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-                        setter.call(inp, clean);
-                        if (inp._valueTracker) {{ inp._valueTracker.setValue(lastVal); }}
-                        inp.dispatchEvent(new Event("input", {{ bubbles: true }}));
-                        inp.dispatchEvent(new Event("change", {{ bubbles: true }}));
-                        inp.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }}));
-                        break;
-                    }}
-                }}
+                if (locked) return;
+                locked = true;
+                const clean = encodeURIComponent(decodedText.trim().toUpperCase());
+                document.getElementById("res_{unique_key}").innerText = "✅ CAPTURED: " + decodedText;
+                html5QrCode.stop().catch(() => {{}});
+                const targetUrl = window.top.location.pathname + "?scan_target={unique_key}&scan_code=" + clean + "&r_role=" + encodeURIComponent("{role_enc}") + "&r_branch=" + encodeURIComponent("{branch_enc}");
+                window.top.location.href = targetUrl;
             }},
             (err) => {{}}
         ).then(() => {{
             document.getElementById("res_{unique_key}").innerText = "Point rear camera at barcode (auto-captures)";
         }}).catch((err) => {{
-            document.getElementById("res_{unique_key}").innerText = "Camera permission needed in browser settings.";
+            document.getElementById("res_{unique_key}").innerText = "Allow camera access in browser settings.";
         }});
     </script>
     """
@@ -85,6 +78,27 @@ init_data()
 for k in list(("user_role", "user_branch")):
     if k not in st.session_state:
         st.session_state[k] = None
+
+if "scan_code" in st.query_params:
+    target = st.query_params.get("scan_target", "out")
+    code_val = str(st.query_params.get("scan_code", "")).strip().upper()
+    if target == "in":
+        st.session_state["scan_box_in"] = code_val
+    else:
+        st.session_state["scan_box_out"] = code_val
+    st.query_params.clear()
+
+if "scan_code" in st.query_params:
+    target = st.query_params.get("scan_target", "out")
+    code_val = str(st.query_params.get("scan_code", "")).strip().upper()
+    if "r_role" in st.query_params:
+        st.session_state.user_role = st.query_params.get("r_role")
+        st.session_state.user_branch = st.query_params.get("r_branch")
+    if target == "in":
+        st.session_state["scan_box_in"] = code_val
+    else:
+        st.session_state["scan_box_out"] = code_val
+    st.query_params.clear()
 
 st.title("🏪 StockPulse Retail")
 if st.session_state.user_role is None:
