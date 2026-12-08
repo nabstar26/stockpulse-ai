@@ -1,3 +1,4 @@
+import os
 import streamlit as st
 import streamlit.components.v1 as components
 import pandas as pd
@@ -7,42 +8,8 @@ from datetime import datetime
 st.set_page_config(page_title="StockPulse Retail", page_icon="🏪", layout="centered", initial_sidebar_state="collapsed")
 st.markdown("<style>[data-testid='stSidebarNav']{display:none;}.block-container{padding-top:1.2rem;}</style>", unsafe_allow_html=True)
 
-role_enc = st.session_state.get("user_role", "CASHIER")
-branch_enc = st.session_state.get("user_branch", "Shop 1 - Soweto")
-
-def optical_scan_widget(unique_key, placeholder_match):
-    cdn_url = "https://" + "cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"
-    scanner_html = f"""
-    <div id="reader_{unique_key}" style="width:100%; max-width:480px; margin:auto; border-radius:12px; overflow:hidden;"></div>
-    <div id="res_{unique_key}" style="text-align:center; font-family:sans-serif; font-weight:bold; color:#10B981; margin-top:8px;">
-        Starting rear camera...
-    </div>
-    <script src="{cdn_url}"></script>
-    <script>
-        let locked = false;
-        const html5QrCode = new Html5Qrcode("reader_{unique_key}");
-        const config = {{ fps: 15, qrbox: {{ width: 280, height: 150 }}, aspectRatio: 1.5 }};
-        html5QrCode.start(
-            {{ facingMode: "environment" }},
-            config,
-            (decodedText) => {{
-                if (locked) return;
-                locked = true;
-                const clean = encodeURIComponent(decodedText.trim().toUpperCase());
-                document.getElementById("res_{unique_key}").innerText = "✅ CAPTURED: " + decodedText;
-                html5QrCode.stop().catch(() => {{}});
-                const targetUrl = window.top.location.pathname + "?scan_target={unique_key}&scan_code=" + clean + "&r_role=" + encodeURIComponent("{role_enc}") + "&r_branch=" + encodeURIComponent("{branch_enc}");
-                window.top.location.href = targetUrl;
-            }},
-            (err) => {{}}
-        ).then(() => {{
-            document.getElementById("res_{unique_key}").innerText = "Point rear camera at barcode (auto-captures)";
-        }}).catch((err) => {{
-            document.getElementById("res_{unique_key}").innerText = "Allow camera access in browser settings.";
-        }});
-    </script>
-    """
-    components.html(scanner_html, height=290)
+_component_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scanner_component")
+live_barcode_scanner = components.declare_component("live_barcode_scanner", path=_component_dir)
 
 def init_data():
     if "retail_df" not in st.session_state:
@@ -78,27 +45,6 @@ init_data()
 for k in list(("user_role", "user_branch")):
     if k not in st.session_state:
         st.session_state[k] = None
-
-if "scan_code" in st.query_params:
-    target = st.query_params.get("scan_target", "out")
-    code_val = str(st.query_params.get("scan_code", "")).strip().upper()
-    if target == "in":
-        st.session_state["scan_box_in"] = code_val
-    else:
-        st.session_state["scan_box_out"] = code_val
-    st.query_params.clear()
-
-if "scan_code" in st.query_params:
-    target = st.query_params.get("scan_target", "out")
-    code_val = str(st.query_params.get("scan_code", "")).strip().upper()
-    if "r_role" in st.query_params:
-        st.session_state.user_role = st.query_params.get("r_role")
-        st.session_state.user_branch = st.query_params.get("r_branch")
-    if target == "in":
-        st.session_state["scan_box_in"] = code_val
-    else:
-        st.session_state["scan_box_out"] = code_val
-    st.query_params.clear()
 
 st.title("🏪 StockPulse Retail")
 if st.session_state.user_role is None:
@@ -155,16 +101,15 @@ if st.session_state.user_role == "CASHIER":
 
     ct_out, ct_in, ct_cred, ct_stk = st.tabs(list(("📤 Outbound Scan", "📥 Inbound Stock", "📒 Credit", "📦 Stock")))
 
-    with ct_out:
-        st.subheader("📤 Outbound Checkout")
-        if st.toggle("📷 Open Rear Optical Barcode Scanner", value=False, key="tog_out"):
-            optical_scan_widget("out", "Tap here & scan")
-        scanned_out = st.text_input("Barcode / SKU:", placeholder="Tap here & scan or paste barcode...", key="scan_box_out").strip().upper()
-        skus = shop_df["SKU"].tolist()
-        idx_out = skus.index(scanned_out) if scanned_out in skus else 0
-        pmode = st.radio("Payment Type:", list(("Cash Sale", "Credit (Skoloto)")), horizontal=True, key="out_pmode")
+with ct_out:
+    st.subheader("📤 Outbound Checkout")
+    if st.toggle("📷 Open Rear Optical Barcode Scanner", value=False, key="tog_out"):
+        cam_code = live_barcode_scanner(key="live_out", default="")
+        if cam_code:
+            st.session_state["scan_box_out"] = str(cam_code).strip().upper()
+            scanned_out = st.text_input("Barcode / SKU:", placeholder="Tap here & scan or paste barcode...", key="scan_box_out").strip().upper()
 
-        with st.form("out_form", clear_on_submit=True):
+with st.form("out_form", clear_on_submit=True):
             sel_sku = st.selectbox("Selected Product:", skus, index=idx_out, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}")
             ro = shop_df[shop_df["SKU"] == sel_sku].iloc[0]
             st.caption(f"Unit: **{ro['Unit_Label']}** | Price: **R {ro['Unit_Sell_Price_ZAR']:.2f}**")
@@ -185,17 +130,13 @@ if st.session_state.user_role == "CASHIER":
                 else:
                     st.error("Enter Customer Name for Credit.")
 
-    with ct_in:
+with ct_in:
         st.subheader("📥 Inbound Stock (Full Packs)")
         if st.toggle("📷 Open Rear Optical Pack Scanner", value=False, key="tog_in"):
-            optical_scan_widget("in", "Tap here & scan or paste pack")
+            cam_in_code = live_barcode_scanner(key="live_in", default="")
+            if cam_in_code:
+                st.session_state["scan_box_in"] = str(cam_in_code).strip().upper()
         scanned_in = st.text_input("Pack Barcode / SKU:", placeholder="Tap here & scan or paste pack barcode...", key="scan_box_in").strip().upper()
-        in_skus = shop_df["SKU"].tolist()
-        idx_in = in_skus.index(scanned_in) if scanned_in in in_skus else 0
-        sel_in = st.selectbox("Select Incoming Pack:", in_skus, index=idx_in, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}", key="in_pick")
-        ri = shop_df[shop_df["SKU"] == sel_in].iloc[0]
-        old_cost = float(ri["Pack_Cost_ZAR"])
-        st.info(f"Recalled Pack Cost: **R {old_cost:.2f}** ({int(ri['Units_Per_Pack'])} {ri['Unit_Label']}s/pack)")
 
         with st.form("in_form", clear_on_submit=True):
             p_in = st.number_input("Full Packs Received:", min_value=1, value=1)
@@ -213,7 +154,7 @@ if st.session_state.user_role == "CASHIER":
                     st.session_state.price_hist_df = pd.concat([st.session_state.price_hist_df, nph], ignore_index=True)
                 st.rerun()
 
-    with ct_cred:
+with ct_cred:
         unp = shop_cred[shop_cred["Balance_Owed_ZAR"] > 0]
         if not unp.empty:
             pid = st.selectbox("Select Unpaid Credit ID:", unp["Credit_ID"].tolist())
@@ -230,7 +171,7 @@ if st.session_state.user_role == "CASHIER":
         fp = shop_cred.groupby(list(("Customer_Name", "Customer_Contact")), as_index=False).agg(Visits=("Credit_ID", "count"), Taken=("Total_Amount_ZAR", "sum"), Paid=("Amount_Paid_ZAR", "sum"), Owed=("Balance_Owed_ZAR", "sum"), Last_Paid=("Last_Payment_Date", "max"))
         st.dataframe(fp, use_container_width=True, hide_index=True)
 
-    with ct_stk:
+with ct_stk:
         st.dataframe(shop_df[list(("SKU", "Item_Name", "Unit_Label", "Remaining_Sellable_Units", "Remaining_Packs", "Unit_Sell_Price_ZAR"))], use_container_width=True, hide_index=True)
     st.stop()
 
