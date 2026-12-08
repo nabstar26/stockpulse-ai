@@ -42,21 +42,50 @@
         });
         video.srcObject = stream;
         await video.play();
-        status.innerText = "Align barcode inside the green box";
 
+        const lib = window.ZXing || ZXing;
         const hints = new Map();
-        hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
-          ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8,
-          ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E,
-          ZXing.BarcodeFormat.CODE_128, ZXing.BarcodeFormat.CODE_39,
-          ZXing.BarcodeFormat.QR_CODE
+        hints.set(lib.DecodeHintType.POSSIBLE_FORMATS, [
+          lib.BarcodeFormat.EAN_13, lib.BarcodeFormat.EAN_8,
+          lib.BarcodeFormat.UPC_A, lib.BarcodeFormat.UPC_E,
+          lib.BarcodeFormat.CODE_128, lib.BarcodeFormat.CODE_39,
+          lib.BarcodeFormat.ITF, lib.BarcodeFormat.QR_CODE
         ]);
-        hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
-        const reader = new ZXing.BrowserMultiFormatReader(hints);
+        hints.set(lib.DecodeHintType.TRY_HARDER, true);
+        const reader = new lib.MultiFormatReader();
+        reader.setHints(hints);
 
-        reader.decodeFromVideoElementContinuously(video, (result) => {
-          if (result && result.text) handleDetected(result.text);
-        });
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        let ticks = 0;
+
+        setInterval(() => {
+          if (video.readyState !== video.HAVE_ENOUGH_DATA) return;
+          ticks++;
+          if (ticks % 4 === 0 && !lastSent) {
+            status.innerText = "Scanning... hold barcode 15cm from lens";
+          }
+          const vw = video.videoWidth;
+          const vh = video.videoHeight;
+          // Crop center horizontal strip where barcode sits for fast, sharp decoding
+          const cw = Math.floor(vw * 0.85);
+          const ch = Math.floor(vh * 0.55);
+          const cx = Math.floor((vw - cw) / 2);
+          const cy = Math.floor((vh - ch) / 2);
+          canvas.width = cw;
+          canvas.height = ch;
+          ctx.drawImage(video, cx, cy, cw, ch, 0, 0, cw, ch);
+
+          try {
+            const imgData = ctx.getImageData(0, 0, cw, ch);
+            const lum = new lib.RGBLuminanceSource(imgData.data, cw, ch);
+            const bin = new lib.BinaryBitmap(new lib.HybridBinarizer(lum));
+            const res = reader.decode(bin);
+            if (res && res.getText()) {
+              handleDetected(res.getText());
+            }
+          } catch (e) {}
+        }, 250);
       } catch (e) {
         status.style.color = "#EF4444";
         status.innerText = "Camera error: " + (e && e.message ? e.message : String(e));
