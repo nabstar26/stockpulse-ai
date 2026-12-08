@@ -3,5 +3,4 @@ pandas
 numpy
 scikit-learn
 altair
-opencv-python-headless
-pyzbar
+streamlit-qrcode-scanner
