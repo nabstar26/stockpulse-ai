@@ -1,16 +1,50 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import numpy as np
 from datetime import datetime
-from streamlit_qrcode_scanner import qrcode_scanner
 
 st.set_page_config(page_title="StockPulse Retail", page_icon="🏪", layout="centered", initial_sidebar_state="collapsed")
 st.markdown("<style>[data-testid='stSidebarNav']{display:none;}.block-container{padding-top:1.2rem;}</style>", unsafe_allow_html=True)
 
-def optical_scan_widget(unique_key):
-    st.caption("Point your iPhone rear camera at the barcode—it reads automatically without taking a photo:")
-    scanned = qrcode_scanner(key=unique_key)
-    return str(scanned).strip().upper() if scanned else ""
+def optical_scan_widget(unique_key, placeholder_match):
+    scanner_html = f"""
+    <div id="reader_{unique_key}" style="width:100%; max-width:480px; margin:auto; border-radius:12px; overflow:hidden;"></div>
+    <div id="res_{unique_key}" style="text-align:center; font-family:sans-serif; font-weight:bold; color:#10B981; margin-top:8px;">
+        Starting rear camera...
+    </div>
+    <script src="https://unpkg.com"></script>
+    <script>
+        let lastCode = "";
+        const html5QrCode = new Html5Qrcode("reader_{unique_key}");
+        const config = {{ fps: 15, qrbox: {{ width: 280, height: 150 }}, aspectRatio: 1.5 }};
+        html5QrCode.start(
+            {{ facingMode: "environment" }},
+            config,
+            (decodedText) => {{
+                if (decodedText === lastCode) return;
+                lastCode = decodedText;
+                document.getElementById("res_{unique_key}").innerText = "CAPTURED: " + decodedText;
+                const inputs = window.parent.document.querySelectorAll('input[type="text"]');
+                for (let inp of inputs) {{
+                    if (inp.placeholder && inp.placeholder.includes("{placeholder_match}")) {{
+                        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+                        nativeSetter.call(inp, decodedText);
+                        inp.dispatchEvent(new Event("input", {{ bubbles: true }}));
+                        inp.dispatchEvent(new Event("change", {{ bubbles: true }}));
+                        break;
+                    }}
+                }}
+            }},
+            (err) => {{}}
+        ).then(() => {{
+            document.getElementById("res_{unique_key}").innerText = "Point rear camera at barcode (auto-captures)";
+        }}).catch((err) => {{
+            document.getElementById("res_{unique_key}").innerText = "Allow camera access in browser settings.";
+        }});
+    </script>
+    """
+    components.html(scanner_html, height=290)
 
 def init_data():
     if "retail_df" not in st.session_state:
@@ -103,26 +137,21 @@ if st.session_state.user_role == "CASHIER":
     ct_out, ct_in, ct_cred, ct_stk = st.tabs(list(("📤 Outbound Scan", "📥 Inbound Stock", "📒 Credit", "📦 Stock")))
 
     with ct_out:
-            st.subheader("📤 Outbound Checkout")
-            use_cam_out = st.toggle("📷 Activate Live Optical Barcode Scanner", value=False, key="tog_out")
-            code_out = optical_scan_widget("live_cam_out") if use_cam_out else ""
-            if code_out:
-                st.success(f"✅ Optical Scan Locked: **{code_out}**")
+        st.subheader("📤 Outbound Checkout")
+        if st.toggle("📷 Open Rear Optical Barcode Scanner", value=False, key="tog_out"):
+            optical_scan_widget("out", "Tap here & scan")
+        scanned_out = st.text_input("Barcode / SKU:", placeholder="Tap here & scan or paste barcode...", key="scan_box_out").strip().upper()
+        skus = shop_df["SKU"].tolist()
+        idx_out = skus.index(scanned_out) if scanned_out in skus else 0
+        pmode = st.radio("Payment Type:", list(("Cash Sale", "Credit (Skoloto)")), horizontal=True, key="out_pmode")
 
-            skus = shop_df["SKU"].tolist()
-            idx_out = skus.index(code_out) if code_out in skus else 0
-            pmode = st.radio("Payment Type:", list(("Cash Sale", "Credit (Skoloto)")), horizontal=True, key="out_pmode")
-
-    with st.form("out_form", clear_on_submit=True):
-            sel_sku = st.selectbox("Product / Barcode:", skus, index=idx_out, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}")
+        with st.form("out_form", clear_on_submit=True):
+            sel_sku = st.selectbox("Selected Product:", skus, index=idx_out, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}")
             ro = shop_df[shop_df["SKU"] == sel_sku].iloc[0]
             st.caption(f"Unit: **{ro['Unit_Label']}** | Price: **R {ro['Unit_Sell_Price_ZAR']:.2f}**")
             qty_out = st.number_input(f"Quantity ({ro['Unit_Label']}s):", min_value=1, value=1, step=1)
-            if pmode == "Credit (Skoloto)":
-                cname = st.text_input("Customer Name (Required):")
-                cnote = st.text_input("Phone / House / Footprint Note:")
-            else:
-                cname, cnote = "", ""
+            cname = st.text_input("Customer Name (Required):") if pmode == "Credit (Skoloto)" else ""
+            cnote = st.text_input("Phone / House Note:") if pmode == "Credit (Skoloto)" else ""
             if st.form_submit_button("⚡ Complete Sale", type="primary", use_container_width=True):
                 i = st.session_state.retail_df[(st.session_state.retail_df["Branch"] == my_shop) & (st.session_state.retail_df["SKU"] == sel_sku)].index[0]
                 if pmode == "Cash Sale":
@@ -139,14 +168,11 @@ if st.session_state.user_role == "CASHIER":
 
     with ct_in:
         st.subheader("📥 Inbound Stock (Full Packs)")
-        use_cam_in = st.toggle("📷 Activate Live Optical Pack Scanner", value=False, key="tog_in")
-        code_in = optical_scan_widget("live_cam_in") if use_cam_in else ""
-        if code_in:
-            st.success(f"✅ Pack Barcode Locked: **{code_in}**")
-
+        if st.toggle("📷 Open Rear Optical Pack Scanner", value=False, key="tog_in"):
+            optical_scan_widget("in", "Tap here & scan or paste pack")
+        scanned_in = st.text_input("Pack Barcode / SKU:", placeholder="Tap here & scan or paste pack barcode...", key="scan_box_in").strip().upper()
         in_skus = shop_df["SKU"].tolist()
-        idx_in = in_skus.index(code_in) if code_in in in_skus else 0
-
+        idx_in = in_skus.index(scanned_in) if scanned_in in in_skus else 0
         sel_in = st.selectbox("Select Incoming Pack:", in_skus, index=idx_in, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}", key="in_pick")
         ri = shop_df[shop_df["SKU"] == sel_in].iloc[0]
         old_cost = float(ri["Pack_Cost_ZAR"])
@@ -189,7 +215,7 @@ if st.session_state.user_role == "CASHIER":
         st.dataframe(shop_df[list(("SKU", "Item_Name", "Unit_Label", "Remaining_Sellable_Units", "Remaining_Packs", "Unit_Sell_Price_ZAR"))], use_container_width=True, hide_index=True)
     st.stop()
 
-    branches = list(("ALL SHOPS (Combined)",)) + sorted(df["Branch"].unique().tolist())
+branches = list(("ALL SHOPS (Combined)",)) + sorted(df["Branch"].unique().tolist())
 sel_br = st.selectbox("📍 Filter View by Shop:", branches)
 v_df = df if sel_br == "ALL SHOPS (Combined)" else df[df["Branch"] == sel_br]
 v_cred = cred if sel_br == "ALL SHOPS (Combined)" else cred[cred["Branch"] == sel_br]
@@ -205,22 +231,17 @@ k3.metric("📈 Net Profit", f"R {tot_prof:,.2f}", delta=f"{margin_pct}% Margin"
 k4.metric("📒 Unpaid Credit", f"R {v_cred['Balance_Owed_ZAR'].sum():,.2f}")
 
 ot1, ot2, ot3, ot4 = st.tabs(list(("🏆 Margins & Shops", "📈 Price Trends", "📒 Credit", "➕ Setup")))
-
 with ot1:
     b_comp = df.groupby("Branch", as_index=False).agg(Sales=("Revenue_ZAR", "sum"), Cost=("COGS_ZAR", "sum"), Profit=("Net_Profit_ZAR", "sum"), Stock_Val=("Stock_Cost_Value_ZAR", "sum"))
     b_comp["Margin_Pct"] = np.where(b_comp["Sales"] > 0, ((b_comp["Profit"] / b_comp["Sales"]) * 100).round(1), 0.0)
     st.dataframe(b_comp, use_container_width=True, hide_index=True)
-
     o_cols = list(("Branch", "SKU", "Item_Name", "Sold_Sellable_Units", "Remaining_Sellable_Units", "COGS_ZAR", "Revenue_ZAR", "Net_Profit_ZAR", "Profit_Margin_Pct"))
     st.dataframe(v_df.sort_values(by="Net_Profit_ZAR", ascending=False)[o_cols], use_container_width=True, hide_index=True)
-
     for _, lm in v_df[v_df["Profit_Margin_Pct"] < 15.0].iterrows():
         st.warning(f"⚠️ **Margin Squeeze:** **{lm['Item_Name']}** ({lm['Branch']}) is at **{lm['Profit_Margin_Pct']}%**. Suggest selling at **R {round(lm['Unit_Cost_ZAR']*1.25, 2):.2f}**.")
 
 with ot2:
-    ph = st.session_state.price_hist_df
-    if sel_br != "ALL SHOPS (Combined)":
-        ph = ph[ph["Branch"] == sel_br]
+    ph = st.session_state.price_hist_df if sel_br == "ALL SHOPS (Combined)" else st.session_state.price_hist_df[st.session_state.price_hist_df["Branch"] == sel_br]
     st.dataframe(ph.sort_values(by="Date", ascending=False), use_container_width=True, hide_index=True)
 
 with ot3:
