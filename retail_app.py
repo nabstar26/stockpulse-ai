@@ -1,42 +1,55 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import numpy as np
-import cv2
 from datetime import datetime
 
 st.set_page_config(page_title="StockPulse Retail", page_icon="🏪", layout="centered", initial_sidebar_state="collapsed")
 st.markdown("<style>[data-testid='stSidebarNav']{display:none;}.block-container{padding-top:1.2rem;}</style>", unsafe_allow_html=True)
 
-def decode_any_phone_image(img_file):
-    if img_file is None:
-        return ""
-    arr = np.asarray(bytearray(img_file.read()), dtype=np.uint8)
-    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if img is None:
-        return ""
-    detector = cv2.barcode.BarcodeDetector()
-    ok, info, _, _ = detector.detectAndDecode(img)
-    if ok and info:
-        for c in info:
-            if c.strip():
-                return c.strip().upper()
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    ok2, info2, _, _ = detector.detectAndDecode(gray)
-    if ok2 and info2:
-        for c in info2:
-            if c.strip():
-                return c.strip().upper()
-    return ""
-
 def optical_scan_widget(unique_key, placeholder_match):
-    pic = st.camera_input("Point rear camera at barcode & tap capture", key=f"cam_{unique_key}")
-    if pic is not None:
-        code = decode_any_phone_image(pic)
-        if code:
-            st.session_state[f"scan_box_{unique_key}"] = code
-            st.success(f"✅ Barcode Captured: **{code}**")
-        else:
-            st.warning("⚠️ Barcode unclear—hold slightly further back or select item below.")
+    cdn_url = "https://" + "cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"
+    scanner_html = f"""
+    <div id="reader_{unique_key}" style="width:100%; max-width:480px; margin:auto; border-radius:12px; overflow:hidden;"></div>
+    <div id="res_{unique_key}" style="text-align:center; font-family:sans-serif; font-weight:bold; color:#10B981; margin-top:8px;">
+        Starting rear camera...
+    </div>
+    <script src="{cdn_url}"></script>
+    <script>
+        let lastCode = "";
+        const html5QrCode = new Html5Qrcode("reader_{unique_key}");
+        const config = {{ fps: 15, qrbox: {{ width: 280, height: 150 }}, aspectRatio: 1.5 }};
+        html5QrCode.start(
+            {{ facingMode: "environment" }},
+            config,
+            (decodedText) => {{
+                const clean = decodedText.trim().toUpperCase();
+                if (clean === lastCode) return;
+                lastCode = clean;
+                document.getElementById("res_{unique_key}").innerText = "✅ CAPTURED: " + clean;
+                const inputs = window.parent.document.querySelectorAll('input[type="text"]');
+                for (let inp of inputs) {{
+                    if (inp.placeholder && inp.placeholder.includes("{placeholder_match}")) {{
+                        const lastVal = inp.value;
+                        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+                        setter.call(inp, clean);
+                        if (inp._valueTracker) {{ inp._valueTracker.setValue(lastVal); }}
+                        inp.dispatchEvent(new Event("input", {{ bubbles: true }}));
+                        inp.dispatchEvent(new Event("change", {{ bubbles: true }}));
+                        inp.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }}));
+                        break;
+                    }}
+                }}
+            }},
+            (err) => {{}}
+        ).then(() => {{
+            document.getElementById("res_{unique_key}").innerText = "Point rear camera at barcode (auto-captures)";
+        }}).catch((err) => {{
+            document.getElementById("res_{unique_key}").innerText = "Camera permission needed in browser settings.";
+        }});
+    </script>
+    """
+    components.html(scanner_html, height=290)
 
 def init_data():
     if "retail_df" not in st.session_state:
