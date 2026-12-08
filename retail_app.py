@@ -82,7 +82,7 @@ if st.session_state.user_role is None:
                 st.error("Invalid PIN.")
     st.stop()
 
-    t1, t2 = st.columns(2)
+t1, t2 = st.columns(2)
 if st.session_state.user_role == "OWNER":
     t1.success("👑 **OWNER MODE**")
 else:
