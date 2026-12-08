@@ -1,31 +1,16 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-import cv2
 from datetime import datetime
-
-try:
-    from pyzbar.pyzbar import decode as zbar_decode
-except Exception:
-    zbar_decode = None
+from streamlit_qrcode_scanner import qrcode_scanner
 
 st.set_page_config(page_title="StockPulse Retail", page_icon="🏪", layout="centered", initial_sidebar_state="collapsed")
 st.markdown("<style>[data-testid='stSidebarNav']{display:none;}.block-container{padding-top:1.2rem;}</style>", unsafe_allow_html=True)
 
-def decode_barcode(img_file):
-    if img_file is None or zbar_decode is None:
-        return ""
-    arr = np.asarray(bytearray(img_file.read()), dtype=np.uint8)
-    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if img is None:
-        return ""
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    codes = zbar_decode(gray) or zbar_decode(img)
-    for b in codes:
-        val = b.data.decode("utf-8").strip().upper()
-        if val:
-            return val
-    return ""
+def optical_scan_widget(unique_key):
+    st.caption("Point your iPhone rear camera at the barcode—it reads automatically without taking a photo:")
+    scanned = qrcode_scanner(key=unique_key)
+    return str(scanned).strip().upper() if scanned else ""
 
 def init_data():
     if "retail_df" not in st.session_state:
@@ -118,18 +103,17 @@ if st.session_state.user_role == "CASHIER":
     ct_out, ct_in, ct_cred, ct_stk = st.tabs(list(("📤 Outbound Scan", "📥 Inbound Stock", "📒 Credit", "📦 Stock")))
 
     with ct_out:
-        st.subheader("📤 Outbound Checkout")
-        with st.expander("📷 Scan Barcode With Phone Camera"):
-            cam_pic = st.camera_input("Hold barcode steady and tap Take Photo", key="cam_out")
-            code_out = decode_barcode(cam_pic)
-            if cam_pic is not None:
-                st.success(f"✅ Scanned: **{code_out}**") if code_out else st.warning("⚠️ Barcode unclear—select item below.")
+            st.subheader("📤 Outbound Checkout")
+            use_cam_out = st.toggle("📷 Activate Live Optical Barcode Scanner", value=False, key="tog_out")
+            code_out = optical_scan_widget("live_cam_out") if use_cam_out else ""
+            if code_out:
+                st.success(f"✅ Optical Scan Locked: **{code_out}**")
 
-        skus = shop_df["SKU"].tolist()
-        idx_out = skus.index(code_out) if code_out in skus else 0
-        pmode = st.radio("Payment Type:", list(("Cash Sale", "Credit (Skoloto)")), horizontal=True, key="out_pmode")
+            skus = shop_df["SKU"].tolist()
+            idx_out = skus.index(code_out) if code_out in skus else 0
+            pmode = st.radio("Payment Type:", list(("Cash Sale", "Credit (Skoloto)")), horizontal=True, key="out_pmode")
 
-        with st.form("out_form", clear_on_submit=True):
+    with st.form("out_form", clear_on_submit=True):
             sel_sku = st.selectbox("Product / Barcode:", skus, index=idx_out, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}")
             ro = shop_df[shop_df["SKU"] == sel_sku].iloc[0]
             st.caption(f"Unit: **{ro['Unit_Label']}** | Price: **R {ro['Unit_Sell_Price_ZAR']:.2f}**")
@@ -153,12 +137,13 @@ if st.session_state.user_role == "CASHIER":
                 else:
                     st.error("Enter Customer Name for Credit.")
 
-        with ct_in: st.subheader("📥 Inbound Stock (Full Packs)")
-        with st.expander("📷 Scan Pack Barcode With Phone"):
-            cam_in = st.camera_input("Scan pack barcode", key="cam_in")
-            code_in = decode_barcode(cam_in)
-            if cam_in is not None:
-                st.success(f"✅ Scanned: **{code_in}**") if code_in else st.warning("⚠️ Barcode unclear—select pack below.")
+    with ct_in:
+        st.subheader("📥 Inbound Stock (Full Packs)")
+        use_cam_in = st.toggle("📷 Activate Live Optical Pack Scanner", value=False, key="tog_in")
+        code_in = optical_scan_widget("live_cam_in") if use_cam_in else ""
+        if code_in:
+            st.success(f"✅ Pack Barcode Locked: **{code_in}**")
+
         in_skus = shop_df["SKU"].tolist()
         idx_in = in_skus.index(code_in) if code_in in in_skus else 0
 
