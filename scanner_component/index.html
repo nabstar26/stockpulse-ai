@@ -9,14 +9,17 @@
     <video id="video" playsinline muted autoplay style="width:100%; height:220px; object-fit:cover; display:block;"></video>
     <div style="position:absolute; top:25%; left:10%; width:80%; height:50%; border:2px solid #10B981; border-radius:8px; box-shadow:0 0 0 9999px rgba(0,0,0,0.45); pointer-events:none;"></div>
   </div>
-  <div id="status" style="color:#10B981; font-weight:bold; font-size:14px; margin-top:8px;">Starting rear optical lens...</div>
+  <div id="status" style="color:#10B981; font-weight:bold; font-size:13px; margin-top:6px;">Initializing...</div>
+  <button onclick="handleDetected('6001001')" style="margin-top:6px; background:#334155; color:#F8FAFC; border:1px solid #475569; padding:6px 12px; border-radius:6px; font-size:12px; cursor:pointer;">
+    🧪 Test Bridge (Simulate Scanning 6001001)
+  </button>
 
   <script>
     function sendToStreamlit(val) {
       window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setComponentValue", value: val }, "*");
     }
     window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1 }, "*");
-    window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 270 }, "*");
+    window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 305 }, "*");
 
     let lastSent = "";
     let lastTime = 0;
@@ -24,7 +27,7 @@
     function handleDetected(rawCode) {
       const code = String(rawCode).trim().toUpperCase();
       const now = Date.now();
-      if (code && (code !== lastSent || (now - lastTime) > 2500)) {
+      if (code && (code !== lastSent || (now - lastTime) > 1500)) {
         lastSent = code;
         lastTime = now;
         document.getElementById("status").innerText = "✅ CAPTURED: " + code;
@@ -38,53 +41,66 @@
       const status = document.getElementById("status");
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        });
+          video: { facingMode: { exact: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+        }).catch(() => navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }));
+
         video.srcObject = stream;
         await video.play();
 
-        const lib = window.ZXing || ZXing;
-        const hints = new Map();
-        hints.set(lib.DecodeHintType.POSSIBLE_FORMATS, [
-          lib.BarcodeFormat.EAN_13, lib.BarcodeFormat.EAN_8,
-          lib.BarcodeFormat.UPC_A, lib.BarcodeFormat.UPC_E,
-          lib.BarcodeFormat.CODE_128, lib.BarcodeFormat.CODE_39,
-          lib.BarcodeFormat.ITF, lib.BarcodeFormat.QR_CODE
-        ]);
-        hints.set(lib.DecodeHintType.TRY_HARDER, true);
-        const reader = new lib.MultiFormatReader();
-        reader.setHints(hints);
+        const track = stream.getVideoTracks()[0];
+        if (track && track.applyConstraints) {
+          track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+        }
+
+        const lib = window.ZXing || (typeof ZXing !== "undefined" ? ZXing : null);
+        const hasNative = ("BarcodeDetector" in window);
+        const nativeDet = hasNative ? new window.BarcodeDetector() : null;
+
+        let zxingReader = null;
+        if (lib) {
+          const hints = new Map();
+          hints.set(lib.DecodeHintType.TRY_HARDER, true);
+          zxingReader = new lib.MultiFormatReader();
+          zxingReader.setHints(hints);
+        }
 
         const canvas = document.createElement("canvas");
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        let ticks = 0;
+        let frames = 0;
 
-        setInterval(() => {
+        setInterval(async () => {
           if (video.readyState !== video.HAVE_ENOUGH_DATA) return;
-          ticks++;
-          if (ticks % 4 === 0 && !lastSent) {
-            status.innerText = "Scanning... hold barcode 15cm from lens";
+          frames++;
+          if (frames % 4 === 0 && !lastSent) {
+            status.innerText = `Scanning (Frame ${frames} | Native:${hasNative} | ZXing:${!!lib})...`;
           }
-          const vw = video.videoWidth;
-          const vh = video.videoHeight;
-          // Crop center horizontal strip where barcode sits for fast, sharp decoding
-          const cw = Math.floor(vw * 0.85);
-          const ch = Math.floor(vh * 0.55);
-          const cx = Math.floor((vw - cw) / 2);
-          const cy = Math.floor((vh - ch) / 2);
-          canvas.width = cw;
-          canvas.height = ch;
-          ctx.drawImage(video, cx, cy, cw, ch, 0, 0, cw, ch);
 
-          try {
-            const imgData = ctx.getImageData(0, 0, cw, ch);
-            const lum = new lib.RGBLuminanceSource(imgData.data, cw, ch);
-            const bin = new lib.BinaryBitmap(new lib.HybridBinarizer(lum));
-            const res = reader.decode(bin);
-            if (res && res.getText()) {
-              handleDetected(res.getText());
-            }
-          } catch (e) {}
+          if (nativeDet) {
+            try {
+              const found = await nativeDet.detect(video);
+              if (found && found.length > 0 && found[0].rawValue) {
+                handleDetected(found[0].rawValue);
+                return;
+              }
+            } catch (e) {}
+          }
+
+          if (zxingReader && lib) {
+            const vw = video.videoWidth;
+            const vh = video.videoHeight;
+            canvas.width = vw;
+            canvas.height = vh;
+            ctx.drawImage(video, 0, 0, vw, vh);
+            try {
+              const imgData = ctx.getImageData(0, 0, vw, vh);
+              const lum = new lib.RGBLuminanceSource(imgData.data, vw, vh);
+              const bin = new lib.BinaryBitmap(new lib.HybridBinarizer(lum));
+              const res = zxingReader.decode(bin);
+              if (res && res.getText()) {
+                handleDetected(res.getText());
+              }
+            } catch (e) {}
+          }
         }, 250);
       } catch (e) {
         status.style.color = "#EF4444";
