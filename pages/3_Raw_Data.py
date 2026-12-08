@@ -1,4 +1,6 @@
 import streamlit as st
+if "processed_df" not in st.session_state:
+    st.switch_page("app.py")
 import pandas as pd
 from datetime import datetime
 

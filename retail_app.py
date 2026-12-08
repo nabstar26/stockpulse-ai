@@ -3,10 +3,11 @@ import pandas as pd
 import numpy as np
 from datetime import datetime
 
-st.set_page_config(page_title="StockPulse Retail | Multi-Shop Operations", page_icon="🏪", layout="centered")
+st.set_page_config(page_title="StockPulse Retail | Multi-Shop Operations", page_icon="🏪", layout="centered", initial_sidebar_state="collapsed")
 
 st.markdown("""
     <style>
+    [data-testid="stSidebarNav"] { display: none; }
     .block-container { padding-top: 1.2rem; padding-bottom: 2rem; }
     div[data-testid="stMetric"] {
         background: linear-gradient(135deg, #1E2530 0%, #161B22 100%);
@@ -15,6 +16,7 @@ st.markdown("""
     button[kind="primary"] { height: 3rem; font-size: 1.05rem; font-weight: 600; }
     </style>
 """, unsafe_allow_html=True)
+
 
 def get_retail_starter():
     return pd.DataFrame({
