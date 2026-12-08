@@ -4,16 +4,28 @@ import numpy as np
 import cv2
 from datetime import datetime
 
+try:
+    from pyzbar.pyzbar import decode as zbar_decode
+except Exception:
+    zbar_decode = None
+
 st.set_page_config(page_title="StockPulse Retail", page_icon="🏪", layout="centered", initial_sidebar_state="collapsed")
 st.markdown("<style>[data-testid='stSidebarNav']{display:none;}.block-container{padding-top:1.2rem;}</style>", unsafe_allow_html=True)
 
 def decode_barcode(img_file):
-    if img_file is None:
+    if img_file is None or zbar_decode is None:
         return ""
     arr = np.asarray(bytearray(img_file.read()), dtype=np.uint8)
     img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    ok, info, _, _ = cv2.barcode.BarcodeDetector().detectAndDecode(img)
-    return info[0].strip().upper() if (ok and info and info[0].strip()) else ""
+    if img is None:
+        return ""
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    codes = zbar_decode(gray) or zbar_decode(img)
+    for b in codes:
+        val = b.data.decode("utf-8").strip().upper()
+        if val:
+            return val
+    return ""
 
 def init_data():
     if "retail_df" not in st.session_state:
@@ -32,24 +44,17 @@ def init_data():
         })
     if "credit_df" not in st.session_state:
         st.session_state.credit_df = pd.DataFrame({
-            "Credit_ID": list(("CR-101", "CR-102")),
-            "Date_Taken": list(("2026-12-06 09:15", "2026-12-07 11:40")),
-            "Branch": list(("Shop 1 - Soweto", "Shop 2 - Eldorado")),
-            "Customer_Name": list(("Thabo Mokoena", "Lerato Khumalo")),
-            "Customer_Contact": list(("072-555-0192 (House 14B)", "083-555-0481")),
-            "Item_Name": list(("Stuyvesant (Loose)", "White Star 5kg (Whole)")),
-            "Qty_Units": list((5, 1)),
-            "Total_Amount_ZAR": list((15.0, 72.0)),
-            "Amount_Paid_ZAR": list((0.0, 0.0)),
-            "Status": list(("UNPAID", "UNPAID")),
-            "Last_Payment_Date": list(("-", "-"))
+            "Credit_ID": list(("CR-101", "CR-102")), "Date_Taken": list(("2026-12-06 09:15", "2026-12-07 11:40")),
+            "Branch": list(("Shop 1 - Soweto", "Shop 2 - Eldorado")), "Customer_Name": list(("Thabo Mokoena", "Lerato Khumalo")),
+            "Customer_Contact": list(("072-555-0192 (House 14B)", "083-555-0481")), "Item_Name": list(("Stuyvesant (Loose)", "White Star 5kg (Whole)")),
+            "Qty_Units": list((5, 1)), "Total_Amount_ZAR": list((15.0, 72.0)), "Amount_Paid_ZAR": list((0.0, 0.0)),
+            "Status": list(("UNPAID", "UNPAID")), "Last_Payment_Date": list(("-", "-"))
         })
     if "price_hist_df" not in st.session_state:
         st.session_state.price_hist_df = pd.DataFrame({
-            "Date": list(("2026-12-05",)), "Branch": list(("Shop 1 - Soweto",)),
-            "SKU": list(("6001001",)), "Item_Name": list(("Albany Bread (Halves)",)),
-            "Old_Pack_Cost_ZAR": list((13.50,)), "New_Pack_Cost_ZAR": list((14.00,)),
-            "Change_Pct": list((3.7,)), "Decision": list(("Updated Price",))
+            "Date": list(("2026-12-05",)), "Branch": list(("Shop 1 - Soweto",)), "SKU": list(("6001001",)),
+            "Item_Name": list(("Albany Bread (Halves)",)), "Old_Pack_Cost_ZAR": list((13.50,)),
+            "New_Pack_Cost_ZAR": list((14.00,)), "Change_Pct": list((3.7,)), "Decision": list(("Updated Price",))
         })
 
 init_data()
@@ -77,7 +82,7 @@ if st.session_state.user_role is None:
                 st.error("Invalid PIN.")
     st.stop()
 
-t1, t2 = st.columns(2)
+    t1, t2 = st.columns(2)
 if st.session_state.user_role == "OWNER":
     t1.success("👑 **OWNER MODE**")
 else:
@@ -110,33 +115,31 @@ if st.session_state.user_role == "CASHIER":
     c1.metric("💵 Expected Cash in Till", f"R {cash_till:,.2f}")
     c2.metric("📒 Unpaid Credit", f"R {unpaid_tot:,.2f}")
 
-    st.divider()
-    cashier_page = st.radio(
-        "Select Workspace Page:",
-        list(("📤 Outbound Scan", "📥 Inbound Stock", "📒 Customer Credit", "📦 My Shop Stock")),
-        horizontal=True
-    )
-    st.divider()
+    ct_out, ct_in, ct_cred, ct_stk = st.tabs(list(("📤 Outbound Scan", "📥 Inbound Stock", "📒 Credit", "📦 Stock")))
 
-    # ==========================================
-    # DEDICATED PAGE 1: OUTBOUND SCAN ONLY
-    # ==========================================
-    if cashier_page == "📤 Outbound Scan":
-        st.subheader("📤 Outbound Checkout (Scan & Quantity Only)")
-        with st.expander("📷 Open Phone Camera Barcode Scanner"):
-            code_out = decode_barcode(st.camera_input("Scan product barcode", key="cam_out"))
+    with ct_out:
+        st.subheader("📤 Outbound Checkout")
+        with st.expander("📷 Scan Barcode With Phone Camera"):
+            cam_pic = st.camera_input("Hold barcode steady and tap Take Photo", key="cam_out")
+            code_out = decode_barcode(cam_pic)
+            if cam_pic is not None:
+                st.success(f"✅ Scanned: **{code_out}**") if code_out else st.warning("⚠️ Barcode unclear—select item below.")
+
         skus = shop_df["SKU"].tolist()
         idx_out = skus.index(code_out) if code_out in skus else 0
+        pmode = st.radio("Payment Type:", list(("Cash Sale", "Credit (Skoloto)")), horizontal=True, key="out_pmode")
 
         with st.form("out_form", clear_on_submit=True):
-            sel_sku = st.selectbox("Scanned Barcode / SKU:", skus, index=idx_out, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}")
+            sel_sku = st.selectbox("Product / Barcode:", skus, index=idx_out, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}")
             ro = shop_df[shop_df["SKU"] == sel_sku].iloc[0]
-            st.caption(f"Selling Unit: **{ro['Unit_Label']}** | Price: **R {ro['Unit_Sell_Price_ZAR']:.2f}** each")
+            st.caption(f"Unit: **{ro['Unit_Label']}** | Price: **R {ro['Unit_Sell_Price_ZAR']:.2f}**")
             qty_out = st.number_input(f"Quantity ({ro['Unit_Label']}s):", min_value=1, value=1, step=1)
-            pmode = st.radio("Payment:", list(("Cash Sale", "Credit (Skoloto)")), horizontal=True)
-            cname = st.text_input("Customer Name (Only if Credit):")
-            cnote = st.text_input("Phone / House Note (Only if Credit):")
-            if st.form_submit_button("⚡ Complete Outbound Sale", type="primary", use_container_width=True):
+            if pmode == "Credit (Skoloto)":
+                cname = st.text_input("Customer Name (Required):")
+                cnote = st.text_input("Phone / House / Footprint Note:")
+            else:
+                cname, cnote = "", ""
+            if st.form_submit_button("⚡ Complete Sale", type="primary", use_container_width=True):
                 i = st.session_state.retail_df[(st.session_state.retail_df["Branch"] == my_shop) & (st.session_state.retail_df["SKU"] == sel_sku)].index[0]
                 if pmode == "Cash Sale":
                     st.session_state.retail_df.at[i, "Sold_Sellable_Units"] += int(qty_out)
@@ -150,26 +153,25 @@ if st.session_state.user_role == "CASHIER":
                 else:
                     st.error("Enter Customer Name for Credit.")
 
-# ==========================================
-    # DEDICATED PAGE 2: INBOUND STOCK (FULL PACKS + PRICE RECALL)
-    # ==========================================
-    elif cashier_page == "📥 Inbound Stock":
-        st.subheader("📥 Inbound Supplier Stock (Full Packs)")
-        with st.expander("📷 Scan Incoming Pack Barcode"):
-            code_in = decode_barcode(st.camera_input("Scan pack barcode", key="cam_in"))
+        with ct_in: st.subheader("📥 Inbound Stock (Full Packs)")
+        with st.expander("📷 Scan Pack Barcode With Phone"):
+            cam_in = st.camera_input("Scan pack barcode", key="cam_in")
+            code_in = decode_barcode(cam_in)
+            if cam_in is not None:
+                st.success(f"✅ Scanned: **{code_in}**") if code_in else st.warning("⚠️ Barcode unclear—select pack below.")
         in_skus = shop_df["SKU"].tolist()
         idx_in = in_skus.index(code_in) if code_in in in_skus else 0
 
-        sel_in = st.selectbox("Incoming Pack Barcode / SKU:", in_skus, index=idx_in, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}", key="in_pick")
+        sel_in = st.selectbox("Select Incoming Pack:", in_skus, index=idx_in, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}", key="in_pick")
         ri = shop_df[shop_df["SKU"] == sel_in].iloc[0]
         old_cost = float(ri["Pack_Cost_ZAR"])
-        st.info(f"Recalled Supplier Pack Cost: **R {old_cost:.2f}** ({int(ri['Units_Per_Pack'])} {ri['Unit_Label']}s per pack)")
+        st.info(f"Recalled Pack Cost: **R {old_cost:.2f}** ({int(ri['Units_Per_Pack'])} {ri['Unit_Label']}s/pack)")
 
         with st.form("in_form", clear_on_submit=True):
-            p_in = st.number_input("Full Packs Received:", min_value=1, value=1, step=1)
+            p_in = st.number_input("Full Packs Received:", min_value=1, value=1)
             new_c = st.number_input("Receipt Pack Cost (ZAR):", min_value=0.0, value=old_cost, step=0.50)
-            p_opt = st.radio("If Receipt Price Increased:", list(("Keep Existing Price (Fast)", "Update to New Price")), horizontal=True)
-            if st.form_submit_button("📥 Receive Full Packs", type="primary", use_container_width=True):
+            p_opt = st.radio("If Price Increased:", list(("Keep Existing Price (Fast)", "Update to New Price")), horizontal=True)
+            if st.form_submit_button("📥 Receive Packs", type="primary", use_container_width=True):
                 i = st.session_state.retail_df[(st.session_state.retail_df["Branch"] == my_shop) & (st.session_state.retail_df["SKU"] == sel_in)].index[0]
                 st.session_state.retail_df.at[i, "Inbound_Packs"] += float(p_in)
                 if new_c > 0 and round(new_c, 2) != round(old_cost, 2):
@@ -181,17 +183,13 @@ if st.session_state.user_role == "CASHIER":
                     st.session_state.price_hist_df = pd.concat([st.session_state.price_hist_df, nph], ignore_index=True)
                 st.rerun()
 
-    # ==========================================
-    # DEDICATED PAGE 3: CUSTOMER CREDIT
-    # ==========================================
-    elif cashier_page == "📒 Customer Credit":
-        st.subheader("📒 Customer Credit & Payments")
+    with ct_cred:
         unp = shop_cred[shop_cred["Balance_Owed_ZAR"] > 0]
         if not unp.empty:
             pid = st.selectbox("Select Unpaid Credit ID:", unp["Credit_ID"].tolist())
             pr = unp[unp["Credit_ID"] == pid].iloc[0]
-            st.write(f"**{pr['Customer_Name']}** ({pr['Customer_Contact']}) — Owed: **R {pr['Balance_Owed_ZAR']:.2f}**")
-            pamt = st.number_input("Amount Paid Now (ZAR):", min_value=1.0, max_value=float(pr["Balance_Owed_ZAR"]), value=float(pr["Balance_Owed_ZAR"]))
+            st.write(f"**{pr['Customer_Name']}** — Owed: **R {pr['Balance_Owed_ZAR']:.2f}**")
+            pamt = st.number_input("Amount Paid (ZAR):", min_value=1.0, max_value=float(pr["Balance_Owed_ZAR"]), value=float(pr["Balance_Owed_ZAR"]))
             if st.button("💰 Record Payment", type="primary", use_container_width=True):
                 ci = st.session_state.credit_df[st.session_state.credit_df["Credit_ID"] == pid].index[0]
                 tp = float(st.session_state.credit_df.at[ci, "Amount_Paid_ZAR"]) + float(pamt)
@@ -202,11 +200,7 @@ if st.session_state.user_role == "CASHIER":
         fp = shop_cred.groupby(list(("Customer_Name", "Customer_Contact")), as_index=False).agg(Visits=("Credit_ID", "count"), Taken=("Total_Amount_ZAR", "sum"), Paid=("Amount_Paid_ZAR", "sum"), Owed=("Balance_Owed_ZAR", "sum"), Last_Paid=("Last_Payment_Date", "max"))
         st.dataframe(fp, use_container_width=True, hide_index=True)
 
-    # ==========================================
-    # DEDICATED PAGE 4: RESTRICTED SHOP STOCK
-    # ==========================================
-    elif cashier_page == "📦 My Shop Stock":
-        st.subheader(f"📦 Current Shelf Stock — {my_shop}")
+    with ct_stk:
         st.dataframe(shop_df[list(("SKU", "Item_Name", "Unit_Label", "Remaining_Sellable_Units", "Remaining_Packs", "Unit_Sell_Price_ZAR"))], use_container_width=True, hide_index=True)
     st.stop()
 
@@ -214,6 +208,7 @@ if st.session_state.user_role == "CASHIER":
 sel_br = st.selectbox("📍 Filter View by Shop:", branches)
 v_df = df if sel_br == "ALL SHOPS (Combined)" else df[df["Branch"] == sel_br]
 v_cred = cred if sel_br == "ALL SHOPS (Combined)" else cred[cred["Branch"] == sel_br]
+
 tot_rev = v_df["Revenue_ZAR"].sum()
 tot_prof = v_df["Net_Profit_ZAR"].sum()
 margin_pct = round((tot_prof / tot_rev) * 100, 1) if tot_rev > 0 else 0.0
