@@ -108,6 +108,9 @@ with ct_out:
         if cam_code:
             st.session_state["scan_box_out"] = str(cam_code).strip().upper()
             scanned_out = st.text_input("Barcode / SKU:", placeholder="Tap here & scan or paste barcode...", key="scan_box_out").strip().upper()
+            skus = shop_df["SKU"].tolist()
+            idx_out = skus.index(scanned_out) if scanned_out in skus else 0
+            pmode = st.radio("Payment Type:", list(("Cash Sale", "Credit (Skoloto)")), horizontal=True, key="out_pmode")
 
 with st.form("out_form", clear_on_submit=True):
             sel_sku = st.selectbox("Selected Product:", skus, index=idx_out, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}")
@@ -137,6 +140,12 @@ with ct_in:
             if cam_in_code:
                 st.session_state["scan_box_in"] = str(cam_in_code).strip().upper()
         scanned_in = st.text_input("Pack Barcode / SKU:", placeholder="Tap here & scan or paste pack barcode...", key="scan_box_in").strip().upper()
+        in_skus = shop_df["SKU"].tolist()
+        idx_in = in_skus.index(scanned_in) if scanned_in in in_skus else 0
+        sel_in = st.selectbox("Select Incoming Pack:", in_skus, index=idx_in, format_func=lambda x: f"{x} — {shop_df[shop_df['SKU']==x]['Item_Name'].values[0]}", key="in_pick")
+        ri = shop_df[shop_df["SKU"] == sel_in].iloc[0]
+        old_cost = float(ri["Pack_Cost_ZAR"])
+        st.info(f"Recalled Pack Cost: **R {old_cost:.2f}** ({int(ri['Units_Per_Pack'])} {ri['Unit_Label']}s/pack)")
 
         with st.form("in_form", clear_on_submit=True):
             p_in = st.number_input("Full Packs Received:", min_value=1, value=1)
@@ -173,7 +182,7 @@ with ct_cred:
 
 with ct_stk:
         st.dataframe(shop_df[list(("SKU", "Item_Name", "Unit_Label", "Remaining_Sellable_Units", "Remaining_Packs", "Unit_Sell_Price_ZAR"))], use_container_width=True, hide_index=True)
-    st.stop()
+        st.stop()
 
 branches = list(("ALL SHOPS (Combined)",)) + sorted(df["Branch"].unique().tolist())
 sel_br = st.selectbox("📍 Filter View by Shop:", branches)
